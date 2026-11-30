@@ -30,8 +30,8 @@ fn calculates_relative_luminance_and_background_classification() {
     let white = ColorU8::from_rgba(255, 255, 255, 255);
     let below_threshold = ColorU8::from_rgba(117, 117, 117, 255);
 
-    assert_eq!(relative_luminance(black), 0.0);
-    assert_eq!(relative_luminance(white), 1.0);
+    assert!(relative_luminance(black).abs() < f64::EPSILON);
+    assert!((relative_luminance(white) - 1.0).abs() < f64::EPSILON);
     assert!(!is_light_background(black));
     assert!(is_light_background(white));
     assert!(!is_light_background(below_threshold));
