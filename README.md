@@ -228,7 +228,7 @@ luminance, from darkest to lightest. The default black and white backgrounds
 remain first. Without sorting, custom backgrounds retain their input order:
 
 ```bash
-svg-icon-check iconsvg --sort-colors \
+svg-icon-check icon.svg --sort-colors \
   -b 253,246,227 -b 46,52,64 -b 242,242,242 -b 39,40,34 \
   -b 30,30,30 -b 250,250,250 -b 236,239,244 -b 40,42,54
 ```
