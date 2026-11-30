@@ -40,6 +40,77 @@ fn parses_icon_width_bounds_and_invalid_values() {
 }
 
 #[test]
+fn parses_all_cli_options() -> Result<(), Box<dyn std::error::Error>> {
+    let cli = Cli::try_parse_from([
+        "svg-icon-check",
+        "icon.svg",
+        "--manifest",
+        "--theme-mode",
+        "--sort-colors",
+        "--white-last",
+        "--background",
+        "1,2,3",
+        "--name-pattern",
+        "{name}-{mode}",
+        "--output",
+        "previews",
+        "--icon-width",
+        "16",
+    ])?;
+
+    assert!(cli.preview.manifest);
+    assert!(cli.preview.theme_mode);
+    assert!(cli.background.sort_colors);
+    assert!(cli.background.white_last);
+    assert_eq!(cli.backgrounds.len(), 1);
+    assert_eq!(cli.name_pattern, "{name}-{mode}");
+    assert_eq!(cli.output, std::path::PathBuf::from("previews"));
+    assert_eq!(cli.icon_width, 16);
+    assert!(cli.validate_name_pattern().is_ok());
+    Ok(())
+}
+
+#[test]
+fn rejects_matches_missing_scalar_values() -> Result<(), Box<dyn std::error::Error>> {
+    use clap::FromArgMatches;
+
+    // Defaults normally supply these values; remove them to exercise extraction errors.
+    for id in [
+        "manifest",
+        "theme_mode",
+        "sort_colors",
+        "white_last",
+        "name_pattern",
+        "output",
+        "icon_width",
+    ] {
+        let mut matches =
+            Cli::command().try_get_matches_from(["svg-icon-check", "icon.svg"])?;
+        match id {
+            "name_pattern" => {
+                assert!(matches.remove_one::<String>(id).is_some());
+            }
+            "output" => {
+                assert!(matches.remove_one::<PathBuf>(id).is_some());
+            }
+            "icon_width" => {
+                assert!(matches.remove_one::<u32>(id).is_some());
+            }
+            _ => {
+                assert_eq!(matches.remove_one::<bool>(id), Some(false));
+            }
+        }
+
+        let error = Cli::from_arg_matches(&matches)
+            .err()
+            .ok_or("expected a missing argument error")?;
+        assert_eq!(error.kind(), error::ErrorKind::MissingRequiredArgument);
+        assert!(error.to_string().contains(id), "{error}");
+    }
+    Ok(())
+}
+
+#[test]
 fn parses_rgb_components_and_rejects_malformed_values() -> Result<(), String> {
     let color = parse_rgb(" 0, 127,255")?;
     assert_eq!(
