@@ -186,6 +186,31 @@ fn finalizes_output_and_rolls_back_copied_previews_on_error() -> anyhow::Result<
 }
 
 #[test]
+fn finalizes_output_without_creating_filesystem_roots() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let root = dir.path().canonicalize()?;
+    let temp = root.join("temp");
+    fs::create_dir(&temp)?;
+    fs::write(temp.join("icon.png"), "preview")?;
+    let files = FaultyFileOps(|operation, path: &Path, _: &Path| {
+        if operation == Operation::CreateDir && path.parent().is_none() {
+            return Err(injected_error());
+        }
+        Ok(())
+    });
+    let output = root.join("parent/output");
+
+    for _ in 0..2 {
+        assert_eq!(
+            finalize_output_with(&files, &temp, output.clone())?,
+            output
+        );
+        assert_eq!(fs::read_to_string(output.join("icon.png"))?, "preview");
+    }
+    Ok(())
+}
+
+#[test]
 fn reports_directory_destinations_and_output_creation_errors() -> anyhow::Result<()> {
     let dir = tempfile::tempdir()?;
     let temp = dir.path().join("temp");

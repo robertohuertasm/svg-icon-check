@@ -133,7 +133,13 @@ fn finalize_output_with(
 
     let mut created_dirs = Vec::new();
     let result = (|| -> Result<()> {
-        for path in output_abs.ancestors().collect::<Vec<_>>().into_iter().rev() {
+        for path in output_abs
+            .ancestors()
+            .filter(|path| path.parent().is_some())
+            .collect::<Vec<_>>()
+            .into_iter()
+            .rev()
+        {
             match files.create_dir(path) {
                 Ok(()) => created_dirs.push(path.to_path_buf()),
                 Err(error)
