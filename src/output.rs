@@ -17,6 +17,8 @@ trait FileOperations {
     fn read_link(&self, path: &Path) -> io::Result<PathBuf>;
     fn copy(&self, from: &Path, to: &Path) -> io::Result<u64>;
     fn remove_file(&self, path: &Path) -> io::Result<()>;
+    fn create_dir(&self, path: &Path) -> io::Result<()>;
+    fn remove_dir(&self, path: &Path) -> io::Result<()>;
     fn entry_path(&self, entry: io::Result<fs::DirEntry>) -> io::Result<PathBuf>;
     fn backup_dir(&self) -> io::Result<tempfile::TempDir>;
     fn manifest_writer<'a>(&'a self, file: &'a mut tempfile::NamedTempFile) -> Box<dyn Write + 'a>;
@@ -43,6 +45,14 @@ impl FileOperations for RealFileOperations {
 
     fn remove_file(&self, path: &Path) -> io::Result<()> {
         fs::remove_file(path)
+    }
+
+    fn create_dir(&self, path: &Path) -> io::Result<()> {
+        fs::create_dir(path)
+    }
+
+    fn remove_dir(&self, path: &Path) -> io::Result<()> {
+        fs::remove_dir(path)
     }
 
     fn entry_path(&self, entry: io::Result<fs::DirEntry>) -> io::Result<PathBuf> {
@@ -121,30 +131,66 @@ fn finalize_output_with(
         Err(_) => cwd.join(output),
     };
 
-    fs::create_dir_all(&output_abs).with_context(|| {
-        format!(
-            "Cannot create output directory: {}",
-            normalize_display_path(&output_abs).display()
-        )
-    })?;
+    let mut created_dirs = Vec::new();
+    let result = (|| -> Result<()> {
+        for path in output_abs.ancestors().collect::<Vec<_>>().into_iter().rev() {
+            match files.create_dir(path) {
+                Ok(()) => created_dirs.push(path.to_path_buf()),
+                Err(error)
+                    if error.kind() == io::ErrorKind::AlreadyExists
+                        && files
+                            .metadata(path)
+                            .with_context(|| {
+                                format!(
+                                    "Cannot inspect output directory: {}",
+                                    normalize_display_path(path).display()
+                                )
+                            })?
+                            .is_dir() => {}
+                Err(error) => {
+                    return Err(error).with_context(|| {
+                        format!(
+                            "Cannot create output directory: {}",
+                            normalize_display_path(&output_abs).display()
+                        )
+                    });
+                }
+            }
+        }
 
-    let entries = fs::read_dir(temp_dir)
-        .context("Cannot read temp directory")?
-        .map(|entry| files.entry_path(entry))
-        .collect::<io::Result<Vec<_>>>()
-        .context("Cannot read temp directory entry")?;
-    let backups = files
-        .backup_dir()
-        .context("Cannot create backup directory")?;
-    if let Err((error, rollback_failed)) =
-        copy_previews(files, &entries, &output_abs, backups.path())
-    {
-        if rollback_failed {
-            let backup_path = backups.keep();
-            return Err(error.context(format!(
-                "Rollback failed; backups retained in {}",
-                normalize_display_path(&backup_path).display()
-            )));
+        let entries = fs::read_dir(temp_dir)
+            .context("Cannot read temp directory")?
+            .map(|entry| files.entry_path(entry))
+            .collect::<io::Result<Vec<_>>>()
+            .context("Cannot read temp directory entry")?;
+        let backups = files
+            .backup_dir()
+            .context("Cannot create backup directory")?;
+        if let Err((error, rollback_failed)) =
+            copy_previews(files, &entries, &output_abs, backups.path())
+        {
+            if rollback_failed {
+                let backup_path = backups.keep();
+                return Err(error.context(format!(
+                    "Rollback failed; backups retained in {}",
+                    normalize_display_path(&backup_path).display()
+                )));
+            }
+            return Err(error);
+        }
+        Ok(())
+    })();
+
+    if let Err(mut error) = result {
+        for path in created_dirs.into_iter().rev() {
+            if let Err(rollback_error) = files.remove_dir(&path) {
+                if rollback_error.kind() != io::ErrorKind::NotFound {
+                    error = error.context(format!(
+                        "Cannot rollback output directory: {}: {rollback_error}",
+                        normalize_display_path(&path).display()
+                    ));
+                }
+            }
         }
         return Err(error);
     }

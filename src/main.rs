@@ -24,23 +24,29 @@ fn main() -> Result<()> {
     )
     .unwrap_or_else(|error| error.exit());
     let temp_dir = tempfile::tempdir().context("Cannot create temporary directory")?;
+
     render::create_previews(
         &preview_jobs,
         &background_colors,
         cli.icon_width,
         temp_dir.path(),
     )?;
-    let output_dir = output::finalize_output(temp_dir.path(), cli.output)?;
+
     if cli.preview.manifest {
-        output::create_manifest(&preview_jobs, &output_dir)?;
+        output::create_manifest(&preview_jobs, temp_dir.path())?;
+    }
+
+    let output_dir = output::finalize_output(temp_dir.path(), cli.output)?;
+
+    if let Err(error) = temp_dir.close() {
+        eprintln!("⚠ Cannot remove temp directory: {error}");
+    }
+
+    if cli.preview.manifest {
         println!(
             "✔ Created manifest file at {}",
             utils::normalize_display_path(&output_dir.join("manifest.tsv")).display()
         );
-    }
-
-    if let Err(error) = temp_dir.close() {
-        eprintln!("⚠ Cannot remove temp directory: {error}");
     }
 
     println!(

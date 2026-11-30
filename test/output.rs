@@ -7,6 +7,8 @@ enum Operation {
     ReadLink,
     Copy,
     RemoveFile,
+    CreateDir,
+    RemoveDir,
     DirectoryEntry,
     BackupDir,
     ManifestWrite,
@@ -62,6 +64,16 @@ where
     fn remove_file(&self, path: &Path) -> io::Result<()> {
         (self.0)(Operation::RemoveFile, path, path)?;
         RealFileOperations.remove_file(path)
+    }
+
+    fn create_dir(&self, path: &Path) -> io::Result<()> {
+        (self.0)(Operation::CreateDir, path, path)?;
+        RealFileOperations.create_dir(path)
+    }
+
+    fn remove_dir(&self, path: &Path) -> io::Result<()> {
+        (self.0)(Operation::RemoveDir, path, path)?;
+        RealFileOperations.remove_dir(path)
     }
 
     fn entry_path(&self, entry: io::Result<fs::DirEntry>) -> io::Result<PathBuf> {
@@ -135,8 +147,9 @@ fn creates_manifest_and_rejects_bad_names_or_missing_svg() -> anyhow::Result<()>
 #[test]
 fn finalizes_output_and_rolls_back_copied_previews_on_error() -> anyhow::Result<()> {
     let dir = tempfile::tempdir()?;
-    let temp = dir.path().join("temp");
-    let output = dir.path().join("output");
+    let root = dir.path().canonicalize()?;
+    let temp = root.join("temp");
+    let output = root.join("output");
     fs::create_dir(&temp)?;
     fs::create_dir(&output)?;
     fs::write(temp.join("one.png"), "new")?;
@@ -350,8 +363,9 @@ fn retains_backup_when_restore_fails() -> anyhow::Result<()> {
     use std::cell::RefCell;
 
     let dir = tempfile::tempdir()?;
-    let temp = dir.path().join("temp");
-    let output = dir.path().join("output");
+    let root = dir.path().canonicalize()?;
+    let temp = root.join("temp");
+    let output = root.join("output");
     fs::create_dir(&temp)?;
     fs::create_dir(&output)?;
     let source = temp.join("icon.png");
@@ -422,8 +436,98 @@ fn reports_directory_entry_and_backup_creation_errors() -> anyhow::Result<()> {
             .context("injected failure must be reported")?;
         assert!(error.to_string().contains(expected));
         assert!(format!("{error:#}").contains("injected filesystem failure"));
+        assert!(!output.exists());
     }
-    assert!(!output.join("icon.png").exists());
+    Ok(())
+}
+
+#[test]
+fn rolls_back_new_output_directories_after_creation_or_copy_failure() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let root = dir.path().canonicalize()?;
+    let temp = root.join("temp");
+    fs::create_dir(&temp)?;
+    fs::write(temp.join("icon.png"), "new preview")?;
+    fs::write(root.join("unrelated.txt"), "untouched")?;
+    let parent = root.join("new-parent");
+    let output = parent.join("output");
+
+    for operation in [Operation::CreateDir, Operation::Copy] {
+        let files = FaultyFileOps(|actual, _: &Path, to: &Path| {
+            if actual == operation && (to == output || to == output.join("icon.png")) {
+                if actual == Operation::Copy {
+                    fs::write(to, "partial preview")?;
+                }
+                return Err(injected_error());
+            }
+            Ok(())
+        });
+        let error = finalize_output_with(&files, &temp, output.clone())
+            .err()
+            .context("injected failure must be reported")?;
+        assert!(format!("{error:#}").contains("injected filesystem failure"));
+        assert!(!parent.exists());
+        assert_eq!(fs::read_to_string(root.join("unrelated.txt"))?, "untouched");
+    }
+
+    assert!(finalize_output(&root.join("missing-temp"), output.clone()).is_err());
+    assert!(!parent.exists());
+
+    fs::create_dir(&parent)?;
+    assert!(finalize_output(&root.join("missing-temp"), output.clone()).is_err());
+    assert!(parent.is_dir());
+    assert!(!output.exists());
+
+    finalize_output(&temp, output.clone())?;
+    assert_eq!(fs::read_to_string(output.join("icon.png"))?, "new preview");
+    Ok(())
+}
+
+#[test]
+fn reports_directory_inspection_and_rollback_failures() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let root = dir.path().canonicalize()?;
+    let output = root.join("output");
+    let missing_temp = root.join("missing-temp");
+    let files = FaultyFileOps(|operation, path: &Path, _: &Path| {
+        if operation == Operation::Metadata && path == root {
+            return Err(injected_error());
+        }
+        Ok(())
+    });
+    let error = finalize_output_with(&files, &missing_temp, output.clone())
+        .err()
+        .context("directory inspection must fail")?;
+    assert!(error.to_string().contains("Cannot inspect output directory"));
+    assert!(format!("{error:#}").contains("injected filesystem failure"));
+    assert!(!output.exists());
+
+    let files = FaultyFileOps(|operation, path: &Path, _: &Path| {
+        if operation == Operation::RemoveDir && path == output {
+            fs::write(path.join("unrelated.txt"), "untouched")?;
+        }
+        Ok(())
+    });
+    let error = finalize_output_with(&files, &missing_temp, output.clone())
+        .err()
+        .context("directory rollback must fail")?;
+    assert!(error.to_string().contains("Cannot rollback output directory"));
+    assert!(format!("{error:#}").contains("Cannot read temp directory"));
+    assert_eq!(fs::read_to_string(output.join("unrelated.txt"))?, "untouched");
+
+    fs::remove_file(output.join("unrelated.txt"))?;
+    fs::remove_dir(&output)?;
+    let files = FaultyFileOps(|operation, path: &Path, _: &Path| {
+        if operation == Operation::RemoveDir && path == output {
+            fs::remove_dir(path)?;
+        }
+        Ok(())
+    });
+    let error = finalize_output_with(&files, &missing_temp, output.clone())
+        .err()
+        .context("missing temp directory must fail")?;
+    assert!(error.to_string().contains("Cannot read temp directory"));
+    assert!(!output.exists());
     Ok(())
 }
 
