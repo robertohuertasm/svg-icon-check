@@ -5,6 +5,11 @@ on:
     types:
       - 'published'
   workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing tag to release
+        required: true
+        type: string
 
 jobs:
   publish:
@@ -14,10 +19,16 @@ jobs:
 
     steps:
       - name: Checkout code
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
+        with:
+          ref: >-
+            ${{ github.event_name
+            == 'workflow_dispatch'
+            && format('refs/tags/{0}', inputs.tag)
+            || github.ref }}
 
       - name: Set up Rust
-        uses: actions-rs/toolchain@v1
+        uses: dtolnay/rust-toolchain@v1
         with:
           toolchain: stable
 
@@ -25,8 +36,11 @@ jobs:
         run: cargo build --release
 
       - name: Upload Release Asset
-        uses: softprops/action-gh-release@v1
+        uses: softprops/action-gh-release@v3
         with:
-          files: |
-            target/release/svg-icon-check
+          tag_name: >-
+            ${{ inputs.tag
+            || github.event.release.tag_name }}
+          files: target/release/svg-icon-check
+          fail_on_unmatched_files: true
           token: ${{ secrets.GITHUB_TOKEN }}
