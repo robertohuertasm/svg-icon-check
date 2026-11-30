@@ -127,7 +127,7 @@ impl Cli {
 fn parse_name_pattern(value: &str, theme_mode: bool) -> Result<(), String> {
     if value.is_empty() || value.contains(['/', '\\', '\0']) {
         return Err(
-            "pattern must not, be empty, contain path separators or null characters".to_owned(),
+            "pattern must not be empty, contain path separators or null characters".to_owned(),
         );
     }
     if !value.contains("{name}") {
