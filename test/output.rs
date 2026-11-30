@@ -126,8 +126,10 @@ fn creates_manifest_and_rejects_bad_names_or_missing_svg() -> anyhow::Result<()>
 
     assert!(create_manifest(&[job(svg.clone(), "bad\tname.png")], &output).is_err());
     let bad_stem = dir.path().join("bad\tname.svg");
-    fs::write(&bad_stem, "")?;
-    assert!(create_manifest(&[job(bad_stem, "bad.png")], &output).is_err());
+    let error = create_manifest(&[job(bad_stem, "bad.png")], &output)
+        .err()
+        .context("invalid SVG filename must fail")?;
+    assert!(error.to_string().contains("Cannot include SVG filename"));
     assert!(
         create_manifest(
             &[job(dir.path().join("missing.svg"), "missing.png")],

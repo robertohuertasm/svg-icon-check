@@ -115,31 +115,34 @@ fn cli_reports_processing_errors() -> anyhow::Result<()> {
         "Cannot create output directory",
     )?;
 
-    let invalid_manifest_svg = dir.path().join("invalid\tname.svg");
-    fs::copy(&svg, &invalid_manifest_svg)?;
-    let manifest_output = dir.path().join("manifest-output");
-    fs::create_dir(&manifest_output)?;
-    fs::write(
-        manifest_output.join("invalid\tname.png"),
-        "existing preview",
-    )?;
-    fs::write(manifest_output.join("manifest.tsv"), "existing manifest")?;
-    check_failure(
-        Command::new(env!("CARGO_BIN_EXE_svg-icon-check"))
-            .arg(invalid_manifest_svg)
-            .arg("--manifest")
-            .arg("--output")
-            .arg(&manifest_output),
-        "Cannot include SVG filename in manifest",
-    )?;
-    assert_eq!(
-        fs::read_to_string(manifest_output.join("invalid\tname.png"))?,
-        "existing preview"
-    );
-    assert_eq!(
-        fs::read_to_string(manifest_output.join("manifest.tsv"))?,
-        "existing manifest"
-    );
+    #[cfg(not(windows))]
+    {
+        let invalid_manifest_svg = dir.path().join("invalid\tname.svg");
+        fs::copy(&svg, &invalid_manifest_svg)?;
+        let manifest_output = dir.path().join("manifest-output");
+        fs::create_dir(&manifest_output)?;
+        fs::write(
+            manifest_output.join("invalid\tname.png"),
+            "existing preview",
+        )?;
+        fs::write(manifest_output.join("manifest.tsv"), "existing manifest")?;
+        check_failure(
+            Command::new(env!("CARGO_BIN_EXE_svg-icon-check"))
+                .arg(invalid_manifest_svg)
+                .arg("--manifest")
+                .arg("--output")
+                .arg(&manifest_output),
+            "Cannot include SVG filename in manifest",
+        )?;
+        assert_eq!(
+            fs::read_to_string(manifest_output.join("invalid\tname.png"))?,
+            "existing preview"
+        );
+        assert_eq!(
+            fs::read_to_string(manifest_output.join("manifest.tsv"))?,
+            "existing manifest"
+        );
+    }
 
     #[cfg(unix)]
     check_failure(
