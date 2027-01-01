@@ -14,11 +14,14 @@
         "-w",
         "256",
         "-b",
-        "253,246,227 48,48,48",
+        "253,246,227",
+        "-b",
+        "48,48,48",
         "-o",
         "./output"
       ],
       "cwd": "${workspaceFolder}",
+      "sourceLanguages": ["rust"],
       "preLaunchTask": "build: debug"
     }
   ]
